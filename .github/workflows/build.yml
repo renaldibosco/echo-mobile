@@ -1,0 +1,74 @@
+name: Build Echo Mobile APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[ci-skip]')"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the Echo language engine
+        run: git clone --depth 1 https://github.com/renaldibosco/echo-lang engine
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: tests
+        name: Test the app's Python bridge (lessons, primer designer)
+        run: |
+          set -o pipefail
+          python tools/test_bridge.py 2>&1 | tee tests.log
+      - id: tools
+        name: Get Gradle
+        run: |
+          echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > local.properties
+          wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip -O /tmp/g.zip
+          unzip -q /tmp/g.zip -d /tmp
+          echo "/tmp/gradle-8.9/bin" >> $GITHUB_PATH
+      - id: build
+        name: Build the APK
+        run: |
+          set -o pipefail
+          gradle :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+      - name: Name APK
+        run: |
+          V="1.0.${{ github.run_number }}"
+          echo "V=$V" >> $GITHUB_ENV
+          cp app/build/outputs/apk/release/app-release.apk "Echo-Mobile-$V.apk"
+          ls -l Echo-Mobile-*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Echo-Mobile-APK
+          path: Echo-Mobile-*.apk
+      - name: Publish to apk branch
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          mkdir /tmp/out && cp Echo-Mobile-*.apk /tmp/out/
+          git checkout --orphan apk
+          git rm -rf . > /dev/null
+          cp /tmp/out/*.apk .
+          git add *.apk
+          git commit -m "APK ${V} [ci-skip]"
+          git push -f origin apk
+      - name: Save logs
+        if: always()
+        run: |
+          cp build.log /tmp/build.log 2>/dev/null || echo "no gradle log" > /tmp/build.log
+          cp tests.log /tmp/tests.log 2>/dev/null || echo "no test log" > /tmp/tests.log
+          echo "run ${{ github.run_number }} ${{ job.status }} $(date -u) tests=${{ steps.tests.outcome }} build=${{ steps.build.outcome }}" > /tmp/status.txt
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git checkout -f --orphan ci-log
+          git rm -rf --cached . > /dev/null 2>&1 || true
+          rm -rf ./* .github 2>/dev/null || true
+          cp /tmp/build.log /tmp/tests.log /tmp/status.txt .
+          git add build.log tests.log status.txt
+          git commit -m "CI log ${{ github.run_number }} [ci-skip]"
+          git push -f origin ci-log

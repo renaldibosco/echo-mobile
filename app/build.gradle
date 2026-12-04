@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+android {
+    namespace 'com.renaldibosco.echomobile'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.renaldibosco.echomobile'
+        minSdk 24
+        targetSdk 34
+        // every CI run gets a higher number automatically, so a new APK installs over the old one
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
+        versionName '1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+        ndk {
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+    }
+
+    // A fixed key so every build can update the one before it. It is a test key (password "android"),
+    // fine for installing on your own phone. For the Play Store, use a private key kept in GitHub secrets.
+    signingConfigs {
+        echo {
+            storeFile file('echo-mobile-debug.keystore')
+            storePassword 'android'
+            keyAlias 'echomobile'
+            keyPassword 'android'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.echo
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version '3.12'
+    }
+    sourceSets {
+        main {
+            // The Echo language engine comes from github.com/renaldibosco/echo-lang (cloned into engine/)
+            srcDir '../engine/python'
+        }
+    }
+}
